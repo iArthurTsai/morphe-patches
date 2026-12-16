@@ -60,7 +60,8 @@ public class FullscreenVideoScalePatch {
     public enum VideoScaleMode {
         DEFAULT("morphe_fullscreen_video_scale_fit"),
         STRETCH("morphe_fullscreen_video_scale_stretch"),
-        ZOOM("morphe_fullscreen_video_scale_zoom");
+        ZOOM("morphe_fullscreen_video_scale_zoom"),
+        SMART("morphe_fullscreen_video_scale_zoom");
 
         public final String iconBaseName;
 
@@ -291,6 +292,14 @@ public class FullscreenVideoScalePatch {
                 final float fillScale = Math.max(displayW / contentW, displayH / contentH);
                 scaleX *= fillScale;
                 scaleY *= fillScale;
+            }
+            case SMART -> {
+                final float stretchX = displayW / contentW;
+                final float stretchY = displayH / contentH;
+                final float uniformZoom = Math.max(stretchX, stretchY);
+                final float blendFactor = 0.5f;
+                scaleX *= stretchX + (uniformZoom - stretchX) * blendFactor;
+                scaleY *= stretchY + (uniformZoom - stretchY) * blendFactor;
             }
         }
 
