@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -37,15 +37,16 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      # 從 fork 倉庫的 patches-bundle.json 讀取與上游一致的版本號並設定本地 Tag
+      # 直接向上游 MorpheApp/morphe-patches 查詢最新正式版 Tag 並套用至本地
       - name: Prepare Version Tag
         id: prep_version
         run: |
-          VERSION=$(node -p "require('./patches-bundle.json').version" 2>/dev/null || echo "")
-          if [ -z "$VERSION" ] || [ "$VERSION" = "1.0.0" ]; then
-            VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.6.0")
+          VERSION=$(git ls-remote --tags --sort="-v:refname" https://github.com/MorpheApp/morphe-patches.git | awk -F/ '/refs\/tags\/v?[0-9]+\.[0-9]+\.[0-9]+$/ {sub(/^v/, "", $3); print $3; exit}')
+          if [ -z "$VERSION" ]; then
+            echo "Failed to fetch upstream version tag" >&2
+            exit 1
           fi
-          git tag -d v1.0.0 2>/dev/null || true
+          git tag -d v1.0.0 vundefined 2>/dev/null || true
           git tag -f "v${VERSION}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
