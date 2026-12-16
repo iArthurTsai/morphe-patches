@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -35,6 +37,18 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # 從 fork 倉庫的 patches-bundle.json 讀取與上游一致的版本號並設定本地 Tag
+      - name: Prepare Version Tag
+        id: prep_version
+        run: |
+          VERSION=$(node -p "require('./patches-bundle.json').version" 2>/dev/null || echo "")
+          if [ -z "$VERSION" ] || [ "$VERSION" = "1.0.0" ]; then
+            VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.6.0")
+          fi
+          git tag -d v1.0.0 2>/dev/null || true
+          git tag -f "v${VERSION}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build Android Patches (.mpp with DEX)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,26 +60,40 @@ jobs:
             -Pgpr.user="${{ github.actor }}" \
             -Pgpr.key="${{ secrets.GITHUB_TOKEN }}"
 
-      # 自動從產生的 .mpp 檔名中擷取版本號（例如 2.6.0）
-      - name: Get Version
-        id: get_version
+      - name: Locate Built MPP
+        id: get_mpp
         run: |
           FILE=$(find patches/build/libs -name "patches-*.mpp" ! -name "*-javadoc.mpp" ! -name "*-sources.mpp" | head -n 1)
-          VERSION=$(basename "$FILE" | sed -E 's/patches-(.+)\.mpp/\1/')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "mpp_file=$FILE" >> "$GITHUB_OUTPUT"
 
-      # 發布時動態使用抓到的版本號
       - name: Publish Release to GitHub
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.get_version.outputs.version }}
-          name: "Morphe Patches v${{ steps.get_version.outputs.version }}"
+          tag_name: v${{ steps.prep_version.outputs.version }}
+          name: "Morphe Patches v${{ steps.prep_version.outputs.version }}"
           body: "Auto build with Smart video scale mode."
           files: |
-            patches/build/libs/patches-*.mpp
-            patches/build/libs/patches.json
-            patches/build/resources/main/patches.json
+            ${{ steps.get_mpp.outputs.mpp_file }}
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update patches-bundle.json
+        run: |
+          CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%S")
+          VERSION="${{ steps.prep_version.outputs.version }}"
+          cat <<EOF > patches-bundle.json
+          {
+            "created_at": "$CREATED_AT",
+            "description": "Custom Morphe Patches with Smart video scale mode",
+            "download_url": "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/patches-${VERSION}.mpp",
+            "signature_download_url": "",
+            "version": "$VERSION"
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add patches-bundle.json
+          git commit -m "chore: update patches-bundle.json [skip ci]" || exit 0
+          git push
